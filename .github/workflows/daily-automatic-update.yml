@@ -1,0 +1,60 @@
+name: daily-automatic-update
+on:
+  schedule:
+    - cron: "10 17 * * *"
+  workflow_dispatch:
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE: 'true'
+  ASPNETCORE_ENVIRONMENT: Production
+  GH__USERNAME: ${{ secrets.GH__USERNAME }}
+  GH__TOKEN: ${{ secrets.GH__TOKEN }}
+  GIT__TOKEN: ${{ secrets.GIT__TOKEN }}
+  GIT__NAME: ${{ secrets.GIT__NAME }}
+  GIT__EMAIL: ${{ secrets.GIT__EMAIL }}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+
+  daily-automatic-update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+  
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setting up build version
+        run: |
+          version=$(($GITHUB_RUN_NUMBER))
+          echo "BUILD_VERSION=11.0.$version" >> ${GITHUB_ENV}
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.101
+
+      - name: Install Kiota
+        run: dotnet tool install --global Microsoft.OpenApi.Kiota --version 1.38.0
+
+      - name: Restore
+        run: dotnet restore src/Soenneker.Bls.Runners.OpenApiClient/Soenneker.Bls.Runners.OpenApiClient.csproj
+
+      - name: Build
+        run: dotnet build src/Soenneker.Bls.Runners.OpenApiClient/Soenneker.Bls.Runners.OpenApiClient.csproj --configuration Release --no-restore
+
+      - name: Test reference parsing
+        run: dotnet test --project test/Soenneker.Bls.Runners.OpenApiClient.Tests -c Release -- --treenode-filter "/*/*/BlsOpenApiClientRunnerTests/*"
+
+      - name: Run
+        env:
+          NUGET__TOKEN: ${{ secrets.NUGET__TOKEN }}
+        run: dotnet run --project src/Soenneker.Bls.Runners.OpenApiClient/Soenneker.Bls.Runners.OpenApiClient.csproj --configuration Release --no-restore --no-build --no-launch-profile --verbosity normal
+
